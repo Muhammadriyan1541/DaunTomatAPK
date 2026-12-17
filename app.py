@@ -1,49 +1,57 @@
-import gradio as gr
+import streamlit as st
 from ultralytics import YOLO
+from PIL import Image
 
-# Model hasil training YOLOv8s (file best.pt harus satu folder dengan app.py)
-model = YOLO("best.pt")
-
-
-def deteksi(gambar, conf):
-    """Terima foto daun, kembalikan foto dengan bounding box + ringkasan teks."""
-    if gambar is None:
-        return None, "Silakan upload foto daun tomat terlebih dahulu."
-
-    hasil = model.predict(gambar, conf=conf, imgsz=640, verbose=False)[0]
-
-    # r.plot() menghasilkan gambar BGR -> ubah ke RGB untuk ditampilkan
-    gambar_box = hasil.plot()[..., ::-1]
-
-    if len(hasil.boxes) == 0:
-        return gambar_box, "Tidak ada daun terdeteksi. Coba turunkan nilai confidence."
-
-    baris = []
-    for b in hasil.boxes:
-        nama = model.names[int(b.cls[0])]
-        skor = float(b.conf[0]) * 100
-        baris.append(f"- {nama}: {skor:.1f}%")
-    return gambar_box, "Hasil deteksi:\n" + "\n".join(baris)
-
-
-demo = gr.Interface(
-    fn=deteksi,
-    inputs=[
-        gr.Image(type="numpy", label="Upload foto daun tomat"),
-        gr.Slider(0.1, 0.9, value=0.25, step=0.05, label="Confidence minimum"),
-    ],
-    outputs=[
-        gr.Image(label="Hasil deteksi (bounding box)"),
-        gr.Textbox(label="Ringkasan", lines=6),
-    ],
-    title="Deteksi Penyakit Daun Tomat (YOLOv8s)",
-    description=(
-        "Upload foto daun tomat. Model akan menandai daun dengan kotak (bounding box) "
-        "dan menyebutkan penyakitnya: bacterial spot, early blight, late blight, leaf mold, "
-        "septoria spot, spotted spider mites, target spot, mosaic virus, yellow leaf curl, atau healthy."
-    ),
-    flagging_mode="never",
+st.set_page_config(
+    page_title="Deteksi Penyakit Daun Tomat",
+    page_icon="🍅"
 )
 
-if __name__ == "__main__":
-    demo.launch()
+st.title("🍅 Deteksi Penyakit Daun Tomat")
+st.write("Deteksi penyakit daun tomat menggunakan YOLOv8s.")
+
+@st.cache_resource
+def load_model():
+    return YOLO("best.pt")
+
+model = load_model()
+
+foto = st.file_uploader(
+    "Upload foto daun tomat",
+    type=["jpg", "jpeg", "png"]
+)
+
+conf = st.slider(
+    "Confidence minimum",
+    0.1, 0.9, 0.25, 0.05
+)
+
+if foto is not None:
+    gambar = Image.open(foto).convert("RGB")
+    st.image(gambar, caption="Foto asli")
+
+    if st.button("Deteksi Penyakit"):
+        with st.spinner("Sedang mendeteksi..."):
+            hasil = model.predict(
+                gambar,
+                conf=conf,
+                imgsz=640,
+                verbose=False
+            )[0]
+
+        gambar_box = hasil.plot()[..., ::-1]
+
+        st.image(
+            gambar_box,
+            caption="Hasil Bounding Box"
+        )
+
+        st.subheader("Hasil Deteksi")
+
+        if len(hasil.boxes) == 0:
+            st.warning("Tidak ada daun terdeteksi.")
+        else:
+            for b in hasil.boxes:
+                nama = model.names[int(b.cls[0])]
+                skor = float(b.conf[0]) * 100
+                st.success(f"{nama}: {skor:.1f}%")
